@@ -1,20 +1,52 @@
 const express = require("express");
+const session = require("express-session");
+const Keycloak = require("keycloak-connect");
 const db = require("./database");
+
 const app = express();
 app.use(express.json());
+
 const PORT = 3000;
+
+// Configuration Session
+const memoryStore = new session.MemoryStore();
+
+app.use(
+  session({
+    secret: "api-secret",
+    resave: false,
+    saveUninitialized: true,
+    store: memoryStore,
+  })
+);
+
+// Configuration Keycloak
+const keycloak = new Keycloak(
+  { store: memoryStore },
+  "./keycloak-config.json"
+);
+
+app.use(keycloak.middleware());
+
+// Routes publiques
 
 app.get("/", (req, res) => {
   res.json("Registre de personnes! Choisissez le bon routage!");
 });
 
+// Route sécurisée test
+
+app.get("/secure", keycloak.protect(), (req, res) => {
+  res.json({ message: "Vous êtes authentifié !" });
+});
+
+// Routes protégées
+
 // Récupérer toutes les personnes
-app.get("/personnes", (req, res) => {
+app.get("/personnes", keycloak.protect(), (req, res) => {
   db.all("SELECT * FROM personnes", [], (err, rows) => {
     if (err) {
-      res.status(400).json({
-        error: err.message,
-      });
+      res.status(400).json({ error: err.message });
       return;
     }
     res.json({
@@ -25,13 +57,11 @@ app.get("/personnes", (req, res) => {
 });
 
 // Récupérer une personne par ID
-app.get("/personnes/:id", (req, res) => {
+app.get("/personnes/:id", keycloak.protect(), (req, res) => {
   const id = req.params.id;
   db.get("SELECT * FROM personnes WHERE id = ?", [id], (err, row) => {
     if (err) {
-      res.status(400).json({
-        error: err.message,
-      });
+      res.status(400).json({ error: err.message });
       return;
     }
     res.json({
@@ -42,8 +72,9 @@ app.get("/personnes/:id", (req, res) => {
 });
 
 // Créer une nouvelle personne
-app.post("/personnes", (req, res) => {
+app.post("/personnes", keycloak.protect(), (req, res) => {
   const { nom, adresse } = req.body;
+
   db.run(
     `INSERT INTO personnes (nom, adresse) VALUES (?, ?)`,
     [nom, adresse],
@@ -61,40 +92,45 @@ app.post("/personnes", (req, res) => {
 });
 
 // Mettre à jour une personne
-app.put("/personnes/:id", (req, res) => {
+app.put("/personnes/:id", keycloak.protect(), (req, res) => {
   const id = req.params.id;
-  const nom = req.body.nom;
-  const adresse = req.body.adresse;
+  const { nom, adresse } = req.body;
+
   db.run(
     `UPDATE personnes SET nom = ?, adresse = ? WHERE id = ?`,
     [nom, adresse, id],
     function (err) {
       if (err) {
-        res.status(400).json({
-          error: err.message,
-        });
+        res.status(400).json({ error: err.message });
         return;
       }
-      res.json({
-        message: "success",
-      });
+
+      if (this.changes === 0) {
+        res.status(404).json({ message: "Personne non trouvée" });
+        return;
+      }
+
+      res.json({ message: "Personne mise à jour avec succès" });
     }
   );
 });
 
 // Supprimer une personne
-app.delete("/personnes/:id", (req, res) => {
+app.delete("/personnes/:id", keycloak.protect(), (req, res) => {
   const id = req.params.id;
-  db.run(`DELETE FROM personnes WHERE id = ?`, id, function (err) {
+
+  db.run(`DELETE FROM personnes WHERE id = ?`, [id], function (err) {
     if (err) {
-      res.status(400).json({
-        error: err.message,
-      });
+      res.status(400).json({ error: err.message });
       return;
     }
-    res.json({
-      message: "success",
-    });
+
+    if (this.changes === 0) {
+      res.status(404).json({ message: "Personne non trouvée" });
+      return;
+    }
+
+    res.json({ message: "Personne supprimée avec succès" });
   });
 });
 
