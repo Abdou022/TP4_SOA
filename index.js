@@ -2,10 +2,26 @@ const express = require("express");
 const db = require("./database");
 const swaggerUi = require("swagger-ui-express");
 const YAML = require("yamljs");
+const cors = require("cors");
+const rateLimit = require("express-rate-limit");
 const app = express();
 app.use(express.json());
 const PORT = 3000;
 
+
+// CORS : Autoriser toutes les origines
+app.use(cors());
+// Pour restreindre aux domaines spécifiques, décommente et adapte la ligne suivante :
+// app.use(cors({ origin: ['http://localhost:3000', 'http://localhost:4200'] }));
+
+// Rate Limiting : 100 requêtes / 15 min
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // Limite chaque IP à 100 requêtes par fenêtre
+  message:
+    "Trop de requêtes effectuées depuis cette IP, veuillez réessayer après 15 minutes.",
+});
+app.use(limiter);
 
 // Swagger Configuration
 const swaggerDocument = YAML.load("./openapi.yaml");
